@@ -162,7 +162,7 @@ async function render(view = 'day') {
       <i class="bi bi-grip-vertical grip" title="Drag to reorder"></i>
       <button class="num" data-action="show" title="Locate on map">${i + 1}</button>
       <div class="body"><span class="tag ${s.category}">${icon(categories[s.category])}${s.category}</span>
-      <strong>${escape(s.name)}</strong><p>${escape(s.notes)}</p></div>
+      <strong>${escape(s.name)}</strong><p style="display:block;white-space:normal;overflow:visible;max-height:none">${linkedNotes(s.notes)}</p></div>
       <div class="controls">
       <button data-action="up" aria-label="Move up" ${i ? '' : 'disabled'}>${icon('chevron-up')}</button>
       <button data-action="edit" aria-label="Edit or delete stop">${icon('pencil')}</button>
@@ -383,10 +383,89 @@ function printSummary() {
         const r = legs[stops.indexOf(s)]
         return `<p>${r ? escape(r.mode) + ' · ' + stats(r) + ' ' + escape(r.note || '') + '<br>' : ''}
 <strong>${i + 1}. ${escape(s.name)}</strong> · ${s.category} · ${island(s)} (${s.lat}, ${s.lng})
-${escape(s.notes)}</p>`
+${linkedNotes(s.notes)}</p>`
       }).join('')).join('')
 }
 window.onbeforeprint = printSummary
 $('print').onclick = () => window.print()
 initMap()
 render('all')
+
+// Public route templates. Existing trip details and backups stay on the device.
+function linkedNotes(value) {
+  return value.split(/(https:\/\/[^\s<>"']+)/gi).map(t => {
+    if (!/^https:\/\//i.test(t)) return escape(t)
+    try {
+      const url = new URL(t)
+      return '<a style="color:#00665f;text-decoration:underline" target="_blank" rel="noopener noreferrer" href="' + escape(url.href).replaceAll('"','&quot;') + '">' + escape(url.hostname.replace(/^www\./,'')) + ' ↗</a>'
+    } catch { return escape(t) }
+  }).join('')
+}
+function islands(hike) {
+  const coast='https://giligetaway.com/routes/'
+  const dock='https://www.gilibookings.com/gili-getaway'
+  const sanur='https://www.telagawajaadventures.com/tours/maruti-express-sanur-nusa-penida-banjar-nyuh-fast-boat/'
+  const park='https://www.rinjaninationalpark.id/'
+  const tour='https://sipkomodo.com/package-tour/'
+  const video=id=>' https://www.youtube.com/watch?v='+id
+  const at=region=>(name,lat,lng,notes='',category='Attraction',mode='Car')=>({region,name,lat,lng,notes,category,mode})
+  const b=at('Bali'),n=at('Nusa Penida'),l=at('Lombok'),f=at('Flores'),k=at('Komodo')
+  const base=f('Labuan Bajo',-8.493,119.877,'Stay near the waterfront. Confirm pickup and park entry with your operator. '+tour,'Hotel')
+  const hotel=trip.days.flat().find(s=>s.category==='Hotel' && island(s)==='Nusa Penida' || (s===trip.days[0].at(-1) && island(s)==='Nusa Penida' && s.category==='Attraction' && /suite|hotel|villa|stay|resort/i.test(s.name)))
+  const stay=hotel?{...hotel,category:'Hotel',mode:'Car',region:'Nusa Penida'}:n('North coast stay',-8.675,115.516,'Two nights in one base. Replace with your hotel.','Hotel')
+  const village=l('Sembalun',-8.363,116.533,'Allow 1½–2 h from Tetebatu. Check park notices before visiting. '+park,'Hotel')
+  const air=[
+    l('Lombok Airport · LOP',-8.757,116.277,'From Sembalun allow 2½–3 h driving plus 2 h at the airport. Check direct service first. https://www.flightsfrom.com/LOP-LBJ','Airport'),
+    f('Komodo Airport · LBJ',-8.486,119.89,'Direct flight about 75 min. Allow 15–30 min to town.','Airport','Flight'),base]
+  const days=[
+    [b('Bali Airport · DPS',-8.748,115.167,'Allow time for immigration, bags and 45–90 min to Sanur. If late, sleep in Bali and shift the trip a day.','Airport'),
+    b('Sanur Harbour',-8.674,115.263,'Arrive 60 min early. Check last departure. '+sanur,'Port'),
+    n('Banjar Nyuh · arrivals',-8.673,115.49,'Maruti crossing about 45 min. If early, move west coast stops here.'+video('0BEjFXTbJXo'),'Port','Ferry'),stay],
+    [n('Angel’s Billabong',-8.733,115.449,'Start early. View from above.'),
+    n('Broken Beach',-8.732,115.451,'Walk from Angel’s Billabong.'),
+    n('Kelingking viewpoint',-8.751,115.474,'Viewpoint only. Allow 1–1½ h to the east.'),
+    n('Diamond Beach',-8.775,115.62,'East coast viewpoint. Skip if delayed or move here on a separate day.'),{...stay}],
+    [n('Buyuk Harbour · departures',-8.674,115.542,'Confirm check-in pin on ticket. Arrive by 08:15 for the listed 09:15 sailing. '+dock+' '+coast,'Port'),
+    l('Senggigi jetty',-8.498,116.045,'Gili Getaway lists 11:00 arrival via Gili Gede. Allow 2–2½ h to the south. '+coast,'Port','Ferry'),
+    l('Selong Belanak',-8.87,116.161,'Choose one beach if delayed.'+video('4rZLj5vwkhE')),
+    l('Mawun Beach',-8.899,116.229,'Optional before Kuta.'),
+    l('Kuta Lombok',-8.892,116.28,'First Lombok night. Secret Gilis need an extra day.','Hotel')],
+    [l('Tetebatu',-8.553,116.42,'Allow 1½–2 h from Kuta. Choose a rice walk or local waterfall if open.'),
+    l('Bukit Selong',-8.367,116.541,'Check local access. Skip if closed or short on daylight. https://lomboktravel.com/destinations/sembalun/getting-there/'),village],
+    ...(hike?[[{...village,name:'Rinjani · guided ascent from Sembalun',category:'Attraction',notes:'Trailhead pin only. Full day on foot to rim camp. Confirm opening, guide, permits, fitness and age rules. '+park+' https://rinjanitrekking.id/2-days-1-nights-rinjani-trekking-summit/'+video('YSy8kbiUTeY')}],
+    [{...village,name:'Summit attempt · return to Sembalun',notes:'Pre-dawn start and long descent on foot. Sleep here. No flight today.'}]]:[]),
+    air,
+    [f('Labuan Bajo harbour',-8.49,119.875,'Full-day speedboat, allow 9–11 h. Confirm exact pier, weather, ranger and fees. '+tour+video('t0Lt8sXBYsA'),'Port'),
+    k('Padar Island',-8.648,119.574,'Guided tour stops are approximate. Operator sets sequence.','Attraction','Ferry'),
+    k('Long Pink Beach · Padar',-8.633,119.558,'Confirm which beach is included.','Attraction','Ferry'),
+    k('Loh Liang · Komodo Island',-8.59,119.5,'Ranger walk. Confirm Komodo Island specifically.','Attraction','Ferry'),
+    f('Labuan Bajo · tour return',-8.49,119.875,'Additional snorkel stops depend on conditions.','Port','Ferry')],
+    [{...base,name:'Labuan Bajo · weather buffer',notes:'Keep free for a delayed boat. Alternative to flying from Lombok: 4 days sailing via Sumbawa, seasonal only. https://www.komodoluxury.com/tour-packages/lombok-tour-packages/lombok-to-komodo/'+video('b2Ys-JhGE9I')}]
+  ]
+  while(days.length<10) days.push([])
+  return validate({...trip,days:days.concat(trip.days.slice(10))})
+}
+const previousKey=key+'.beforeIslands'
+const panel=document.createElement('dialog')
+panel.innerHTML='<h2>Penida to Komodo</h2><p>Two nights on Penida, then Kuta and Sembalun. Fly to Flores for a guided Komodo day trip. Use the times in the notes for boats and hikes. Map times are rough estimates.</p><p>Replace days 1–10 and keep later days. The first original plan stays backed up on this browser. Export any later edits before switching.</p><div style="display:grid;gap:10px"><button class="primary">Coast route · 7 days + 3 free</button><button>Rinjani route · 9 days + 1 free</button><button>Restore original trip</button><button>Cancel</button></div>'
+document.body.append(panel)
+const opener=document.createElement('button')
+opener.textContent='Penida to Komodo'
+document.querySelector('.menu').prepend(opener)
+const [fast,trek,undo,cancel]=panel.querySelectorAll('button')
+opener.onclick=()=>{undo.disabled=!localStorage.getItem(previousKey);panel.showModal()}
+cancel.onclick=()=>panel.close()
+function switchPlan(variant) {
+  try {
+    const next=variant==='undo'?validate(JSON.parse(localStorage.getItem(previousKey))):islands(variant==='trek')
+    if(!localStorage.getItem(previousKey))localStorage.setItem(previousKey,JSON.stringify(trip))
+    localStorage.setItem(key,JSON.stringify(next))
+    trip=next
+    day=0
+    panel.close()
+    save('Itinerary saved locally','all')
+  } catch { toast('Could not switch trips. Check browser storage.') }
+}
+fast.onclick=()=>switchPlan('coast')
+trek.onclick=()=>switchPlan('trek')
+undo.onclick=()=>switchPlan('undo')
