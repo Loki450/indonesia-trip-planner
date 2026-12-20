@@ -615,3 +615,15 @@ action('Paste itinerary',()=>{
  }catch{planDialog.querySelector('[role=alert]').textContent='Check your JSON and browser storage.'}
  }
 })
+
+action('Preview saved trips',()=>{
+ modal('Saved trips','<label>Itinerary<select id="tripVersions"></select></label><p>Read-only preview. Use Paste itinerary to load a copy.</p><label>Itinerary JSON<textarea readonly style="height:46vh;font:13px monospace"></textarea></label>')
+ const select=$('tripVersions'),area=planDialog.querySelector('textarea')
+ const versions=[['Current',trip]]
+ for(const [label,id] of [['Original',previousKey],['Before return',oldRound],['Before paste',priorKey]]){
+   try{const raw=localStorage.getItem(id);if(raw)versions.push([label,validate(JSON.parse(raw))])}catch{}
+ }
+ versions.forEach(([label],i)=>select.add(new Option(label,i)))
+ select.onchange=()=>{area.value=JSON.stringify(versions[select.selectedIndex][1],null,2);area.scrollTop=0}
+ select.onchange()
+})
