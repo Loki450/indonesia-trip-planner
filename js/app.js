@@ -147,7 +147,7 @@ async function render(view = 'day') {
   legs = routes
   $('length').textContent = trip.days.length + (trip.days.length === 1 ? ' day' : ' days')
   $('days').innerHTML = trip.days.map((_, d) =>
-    `<button data-day="${d}" aria-pressed="${d === day}">Day ${d + 1}</button>`).join('')
+    `<button data-day="${d}" aria-pressed="${d === day}">${localDateLabel(d)||'Day '+(d+1)}</button>`).join('')
   const active = $('days').children[day]
   $('days').scrollLeft = active.offsetLeft - $('days').firstElementChild.offsetLeft - 75
   $('modes').innerHTML = switchers(land, trip.land)
@@ -378,7 +378,7 @@ $('reset').onclick = () => {
 }
 function printSummary() {
   $('paper').innerHTML = '<h1>Indonesia itinerary</h1><p>Estimated travel only. Transfers count on arrival day.</p>' +
-    trip.days.map((group, d) => `<h2>Day ${d + 1}</h2><div>${totals(group)}</div>` +
+    trip.days.map((group, d) => `<h2>Day ${d + 1} ${localDateLabel(d)}</h2><div>${totals(group)}</div>` +
       group.map((s, i) => {
         const r = legs[stops.indexOf(s)]
         return `<p>${r ? escape(r.mode) + ' · ' + stats(r) + ' ' + escape(r.note || '') + '<br>' : ''}
@@ -469,3 +469,67 @@ function switchPlan(variant) {
 fast.onclick=()=>switchPlan('coast')
 trek.onclick=()=>switchPlan('trek')
 undo.onclick=()=>switchPlan('undo')
+
+function localDateLabel(d) {
+  if(typeof trip.startDate!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(trip.startDate)) return ''
+  const date=new Date(trip.startDate+'T12:00:00Z')
+  if(!Number.isFinite(+date)) return ''
+  date.setUTCDate(date.getUTCDate()+d)
+  return date.toLocaleDateString('en-AU',{day:'numeric',month:'short',timeZone:'UTC'})
+}
+function roundTrip(startDate,arrival,count) {
+  const [inbound,west,south,east,flight,boat,buffer]=islands(false).days
+  const stay=west.pop(),diamond=west.pop(),village=east.pop(),hill=east.pop()
+  const bali=(name,lat,lng,notes,category='Attraction',mode='Car')=>({name,lat,lng,notes,category,mode,region:'Bali'})
+  const ferry='https://www.ticketboat.id/fastboat.php?id=4&lang=en'
+  inbound[0].notes='Scheduled arrival '+arrival+' · '+count+' travellers. Allow 1–2 h for bags and border checks, then 45–90 min by spacious van to Sanur.'
+  inbound[1].notes='Target 16:00 check-in for the listed 17:00 Angel Billabong boat. Verify before booking. If delayed, sleep in Sanur and combine Penida sights the next day. '+ferry
+  inbound[2].notes='Scheduled arrival 17:45. Arrange hotel pickup. '+ferry
+  stay.notes='Three nights on Penida. '+stay.notes
+  west[2].notes='Viewpoint only. Allow time for the return drive.'
+  diamond.notes='Head east early. Allow 60–90 min each way from the west.'
+  const kuta=south.at(-1)
+  kuta.notes='Two nights in Kuta. Confirm luggage space for the whole group.'
+  const tet=east[0]
+  tet.notes='Allow 1½–2 h from Kuta. Rice walks and overnight stay. Check trail access locally.'
+  village.notes='Allow 1½–2 h from Tetebatu. Stay in the valley. Check park access. https://www.rinjaninationalpark.id/'
+  flight[0].notes='Leave Sembalun by 08:30 for a 14:30 flight if offered. Allow 3 h driving plus check-in. https://www.flightsfrom.com/LOP-LBJ'
+  const ubud=bali('Ubud',-8.507,115.262,'Allow 1½–2½ h from DPS. Suggested base for two nights.','Hotel')
+  const sanur=bali('Sanur',-8.69,115.263,'Suggested south Bali base. Keep final days flexible.','Hotel')
+  const days=[inbound,[...west,{...diamond,name:'Crystal Bay',lat:-8.715,lng:115.46,notes:'Optional sunset stop.'},stay],
+    [diamond,{...diamond,name:'Atuh Beach viewpoint',lat:-8.773,lng:115.621,notes:'Optional in good weather.'},{...stay}],south,
+    [{...kuta,name:'Tawun harbour · Secret Gilis',lat:-8.747,lng:116.017,category:'Port',notes:'Allow about 2 h each way from Kuta. Arrange a return snorkel boat with a local operator if conditions permit. Confirm pickup pier.'},{...kuta}],
+    [tet],[hill,village],flight,boat,buffer,
+    [{...flight[1],mode:'Car',notes:'Allow 2 h to check in. Confirm direct Bali service. https://www.flightsfrom.com/LBJ-DPS'},bali('Bali Airport · DPS',-8.748,115.167,'About 70–90 min from Labuan Bajo.','Airport','Flight'),ubud],
+    [bali('Tegallalang rice terraces',-8.433,115.279,'Optional morning visit.'),{...ubud}],
+    [sanur],[{...sanur,name:'South Bali · free day',notes:'Flexible beach or shopping day.'}],[{...sanur,name:'Sanur · final night',notes:'Confirm flight time and airport transfer.'}],
+    [{...inbound[0],mode:'Car',notes:'Departure time to confirm. For international flights plan to reach DPS 3 h early, plus road time.'}]]
+  return validate({...trip,startDate,days:days.concat(trip.days.slice(16))})
+}
+const setup=document.createElement('dialog')
+setup.innerHTML='<form><h2>Bali return · 16 days</h2><label>Start date<input type="date" required name="start"></label><label>Arrival time in Bali<input type="time" required name="arrival"></label><label>Travellers<input type="number" name="people" min="1" max="99" required></label><p>Replaces days 1–16. The previous itinerary is saved in this browser.</p><div class="actions"><button type="button">Cancel</button><button class="primary">Save 16 days</button></div></form>'
+document.body.append(setup)
+const startRound=document.createElement('button')
+startRound.textContent='Bali return · 16 days'
+document.querySelector('.menu').prepend(startRound)
+const oldRound=key+'.beforeRound'
+const restoreRound=document.createElement('button')
+restoreRound.textContent='Restore pre-return itinerary'
+document.querySelector('.menu').append(restoreRound)
+restoreRound.hidden=!localStorage.getItem(oldRound)
+restoreRound.style.display=restoreRound.hidden?'none':''
+restoreRound.onclick=()=>{
+  if(!confirm('Replace this itinerary with the previous local trip?'))return
+  trip=validate(JSON.parse(localStorage.getItem(oldRound)));day=0;save('Previous itinerary restored','all')
+}
+startRound.onclick=()=>setup.showModal()
+setup.querySelector('button').onclick=()=>setup.close()
+setup.querySelector('form').onsubmit=e=>{
+  e.preventDefault()
+  const v=e.target.elements
+  const next=roundTrip(v.start.value,v.arrival.value,v.people.value)
+  localStorage.setItem(oldRound,JSON.stringify(trip))
+  localStorage.setItem(key,JSON.stringify(next))
+  restoreRound.hidden=false;restoreRound.style.display=''
+  trip=next;day=0;setup.close();save('Return trip saved','all')
+}
