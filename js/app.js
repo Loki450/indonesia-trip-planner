@@ -145,6 +145,7 @@ async function render(view = 'day') {
     router.route(stops[i - 1], s, preferred(stops[i - 1], s, trip.land)) : null))
   if (token !== generation) return
   legs = routes
+  showBar()
   $('length').textContent = trip.days.length + (trip.days.length === 1 ? ' day' : ' days')
   $('days').innerHTML = trip.days.map((_, d) =>
     `<button data-day="${d}" aria-pressed="${d === day}">${localDateLabel(d)||'Day '+(d+1)}</button>`).join('')
@@ -174,6 +175,7 @@ async function render(view = 'day') {
   if (view !== 'keep') fit(view === 'all')
 }
 function save(message, view) {
+  if(trip.dayDetails && /^(Day added|Default changed|Stop moved|Saved to Day|Stop deleted|Transport updated)/.test(message)) trip.reviewGuide=true
   try {
     localStorage.setItem(key, JSON.stringify(trip))
     $('saved').textContent = '✓ Saved locally'
@@ -443,7 +445,7 @@ function islands(hike) {
     [{...base,name:'Labuan Bajo · weather buffer',notes:'Keep free for a delayed boat. Alternative to flying from Lombok: 4 days sailing via Sumbawa, seasonal only. https://www.komodoluxury.com/tour-packages/lombok-tour-packages/lombok-to-komodo/'+video('b2Ys-JhGE9I')}]
   ]
   while(days.length<10) days.push([])
-  return validate({...trip,days:days.concat(trip.days.slice(10))})
+  return validate({version:1,land:trip.land,days:days.concat(trip.days.slice(10))})
 }
 const previousKey=key+'.beforeIslands'
 const panel=document.createElement('dialog')
@@ -504,7 +506,7 @@ function roundTrip(startDate,arrival,count) {
     [bali('Tegallalang rice terraces',-8.433,115.279,'Optional morning visit.'),{...ubud}],
     [sanur],[{...sanur,name:'South Bali · free day',notes:'Flexible beach or shopping day.'}],[{...sanur,name:'Sanur · final night',notes:'Confirm flight time and airport transfer.'}],
     [{...inbound[0],mode:'Car',notes:'Departure time to confirm. For international flights plan to reach DPS 3 h early, plus road time.'}]]
-  return validate({...trip,startDate,days:days.concat(trip.days.slice(16))})
+  return validate({version:1,land:trip.land,startDate,days:days.concat(trip.days.slice(16))})
 }
 const setup=document.createElement('dialog')
 setup.innerHTML='<form><h2>Bali return · 16 days</h2><label>Start date<input type="date" required name="start"></label><label>Arrival time in Bali<input type="time" required name="arrival"></label><label>Travellers<input type="number" name="people" min="1" max="99" required></label><p>Replaces days 1–16. The previous itinerary is saved in this browser.</p><div class="actions"><button type="button">Cancel</button><button class="primary">Save 16 days</button></div></form>'
@@ -533,3 +535,83 @@ setup.querySelector('form').onsubmit=e=>{
   restoreRound.hidden=false;restoreRound.style.display=''
   trip=next;day=0;setup.close();save('Return trip saved','all')
 }
+
+const planBar=document.createElement('div')
+document.querySelector('.intro').append(planBar)
+const planDialog=document.createElement('dialog')
+planDialog.id='tripGuide'
+document.body.append(planDialog)
+const planStyle=document.createElement('style')
+planStyle.textContent=`
+#tripGuide{width:min(600px,94vw);max-height:86dvh;line-height:1.5;overflow:auto}
+#tripGuide h2{margin:0;font-size:21px}#tripGuide h3{font-size:16px;margin:18px 0 6px}
+#tripGuide p{margin:5px 0 10px;font-size:14px;color:#395452}
+#tripGuide a{display:block;color:#006b60;font-size:14px;margin:10px 0;overflow-wrap:anywhere}
+#tripGuide table{width:100%;font-size:13px;font-variant-numeric:tabular-nums;border-collapse:collapse}
+#tripGuide td,#tripGuide th{text-align:right;padding:7px 2px;border-bottom:1px solid #dde9e5}
+#tripGuide :is(td,th):first-child{text-align:left}
+#tripGuide .summary{padding:12px;background:#eaf6f0;border-radius:12px;margin-top:12px}
+#tripGuide textarea{width:100%;height:140px}
+#tripGuide .closeGuide{float:right;position:sticky;top:0;background:white}
+.guideBar{display:flex;gap:5px;margin-top:8px}
+.guideBar button{flex:1;padding:7px 3px;color:#006459;background:#edf7f3;font-size:13px}
+`
+document.head.append(planStyle)
+const selectedGuide=()=>trip.dayDetails?.[day]
+function showBar(){
+ const d=selectedGuide()
+ planBar.className=d?'guideBar':''
+ planBar.innerHTML=d?'<button>Day guide</button><button>Food &amp; links</button><button>Budget</button>':''
+ Array.from(planBar.children).forEach((el,i)=>el.onclick=()=>guide(i))
+}
+function modal(title,body){
+ planDialog.innerHTML='<button class="closeGuide">Close</button><h2>'+escape(title)+'</h2>'+body
+ planDialog.querySelector('button').onclick=()=>planDialog.close()
+ planDialog.showModal();planDialog.scrollTop=0
+}
+function guide(i){
+ const d=selectedGuide(),f=d.food||{},p=x=>'<p>'+escape(x??'')+'</p>'
+ const item=(label,x)=>x?'<h3>'+label+'</h3>'+p(x):''
+ const date=localDateLabel(day)||'Day '+(day+1)
+ const warn=trip.reviewGuide?'<p>Route edited. Recheck guide times and budget against your stops.</p>':''
+ if(i===0)return modal(date+' · Day guide',warn+'<div class="summary">'+escape(d.start)+' → '+escape(d.end)+'</div>'+item('Timing',d.plan)+item('If delayed',d.bufferNotes)+item('Overnight',d.overnight)+p(d.hotelRationale)+p('Map travel times are estimates. Confirm departures and pickup pins.'))
+ if(i===1){
+ let links=''
+ for(const id of Array.isArray(d.verifiedSources)?d.verifiedSources:[]){
+ const source=trip.verifiedSources?.[id]
+ if(!source||!/^https:\/\//i.test(source.url))continue
+ const a=document.createElement('a')
+ a.href=source.url;a.target='_blank';a.rel='noopener noreferrer'
+ a.textContent=(source.creator?source.creator+' · ':'')+source.title+' ↗'
+ links+=a.outerHTML
+ }
+ return modal(date+' · Food & links',item('Today',f.override)+item('Breakfast and coffee',f.breakfast)+item('Lunch options',f.lunch)+item('Dinner options',f.dinner)+item('For the group',f.dietary)+'<h3>Hotels, guides and transport</h3>'+links)
+ }
+ function prices(m){
+ if(!m?.groupIDR)return ''
+ const fmt=n=>Number(n).toLocaleString('en-AU')
+ return '<table><thead><tr><th>IDR</th><th>Group</th><th>Each</th></tr></thead><tbody>'+Object.entries(m.groupIDR).map(([k,n])=>'<tr><td>'+escape(k)+'</td><td>'+fmt(n)+'</td><td>'+fmt(m.perPersonIDR?.[k])+'</td></tr>').join('')+'</tbody></table><div class="summary">A$'+fmt(m.groupAUD)+' group · A$'+fmt(m.perPersonAUD)+' each</div>'
+ }
+ modal(date+' · Budget',warn+prices(d.estimatedCost)+'<h3>Whole trip</h3>'+prices(trip.budget)+(Array.isArray(trip.assumptions)?trip.assumptions.map(p).join(''):''))
+}
+const priorKey=key+'.beforePaste'
+function action(label,fn){
+ const el=document.createElement('button');el.textContent=label;el.onclick=fn
+ document.querySelector('.menu').prepend(el);return el
+}
+const restorePaste=action('Restore before paste',()=>{
+ if(!confirm('Restore the trip saved before your last paste?'))return
+ trip=validate(JSON.parse(localStorage.getItem(priorKey)));day=0;save('Trip restored','all')
+})
+restorePaste.style.display=localStorage.getItem(priorKey)?'block':'none'
+action('Paste itinerary',()=>{
+ modal('Paste itinerary','<label>Trip JSON<textarea spellcheck="false"></textarea></label><p>Replace this itinerary and keep a backup in this browser.</p><button class="primary">Apply itinerary</button><p role="alert"></p>')
+ planDialog.querySelector('.primary').onclick=()=>{
+ try{
+ const next=validate(JSON.parse(planDialog.querySelector('textarea').value))
+ localStorage.setItem(priorKey,JSON.stringify(trip))
+ localStorage.setItem(key,JSON.stringify(next))
+ trip=next;day=0;restorePaste.style.display='block';planDialog.close();planDialog.replaceChildren();save('Itinerary saved','all')
+ }catch{planDialog.querySelector('[role=alert]').textContent='Check your JSON and browser storage.'}
+ }
+})
