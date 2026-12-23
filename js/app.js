@@ -627,3 +627,139 @@ action('Preview saved trips',()=>{
  select.onchange=()=>{area.value=JSON.stringify(versions[select.selectedIndex][1],null,2);area.scrollTop=0}
  select.onchange()
 })
+
+
+// Local, opt-in revision for the two-night Penida route. Never uploads a saved trip.
+const penidaBackupKey = key+'.beforePenidaVilla'
+const villaListing = 'https://www.booking.com/hotel/id/villa-ananda-paradise.html'
+const villaMap = 'https://www.google.com/maps/search/?api=1&query=Villa+Ananda+Paradise+Nusa+Penida&query_place_id=ChIJ9UknBABx0i0RxBM6HfsqYtc'
+const penidaBoat = 'https://www.wijayabuyuk.com/schedule/'
+function revisePenidaVilla(original, quotedTotal) {
+  const next=JSON.parse(JSON.stringify(original))
+  const ds=next.days
+  if(ds.length<4) throw Error('Open your existing island-hopping itinerary first.')
+  const isPlace=(s,r)=>s.region===r
+  const isHotel=s=>s.category==='Hotel'
+  const oldVilla=s=>isHotel(s)&&isPlace(s,'Nusa Penida')
+  const ferryOut=s=>s.category==='Port'&&isPlace(s,'Nusa Penida')
+  const ferryIn=s=>s.category==='Port'&&isPlace(s,'Lombok')&&/senggigi|bangsal/i.test(s.name)
+  const lodge=ds[3].find(s=>isHotel(s)&&isPlace(s,'Lombok')&&/rinjani|senaru/i.test(s.name))
+  if(!ds[0].some(oldVilla)||!ds[1].some(oldVilla)||!ds[2].some(oldVilla)||!ds[3].some(ferryOut)||!ds[3].some(ferryIn)||!lodge)
+    throw Error('This update needs the current three-night Penida itinerary followed by your Senaru hotel on Day 4. No changes made.')
+  if(ds[0].concat(ds[1],ds[2]).filter(oldVilla).some(s=>s.name==='Villa Ananda Paradise'))
+    throw Error('Villa Ananda Paradise is already in this itinerary. Restore the backup before reapplying.')
+  const villa={name:'Villa Ananda Paradise',region:'Nusa Penida',category:'Hotel',mode:'Car',lat:-8.7295692,lng:115.5169456,notes:'Two-night stay in Klumpu. Four bedrooms and bathrooms, private pool. Book for the group; confirm price, cancellation, breakfast and late pickup. About 25 min to Kelingking per host. '+villaListing+' '+villaMap}
+  const departure={name:'Buyuk Harbour',region:'Nusa Penida',category:'Port',mode:'Car',lat:-8.674,lng:115.544,notes:'Target 12:30 check-in for 13:30 Wijaya Buyuk to Bangsal (listed 15:45 arrival). Rp375,000 per passenger on published schedule; confirm dated tickets, exact pier and weather. '+penidaBoat}
+  const arrival={name:'Bangsal Harbour',region:'Lombok',category:'Port',mode:'Ferry',lat:-8.393,lng:116.100,notes:'Listed arrival 15:45; allow time to unload and meet your driver. Prearrange a spacious private van to Senaru (about 1.5–2 hours).'}
+  const east=s=>/diamond|atuh|thousand island|rumah pohon|tree house/i.test(s.name)
+  const westPriority=s=>/kelingking/i.test(s.name)?0:/broken/i.test(s.name)?1:/billabong/i.test(s.name)?2:/crystal bay/i.test(s.name)?3:4
+  const west=ds[1].filter(s=>!oldVilla(s)&&!east(s))
+  const moved=ds[1].filter(s=>!oldVilla(s)&&east(s))
+  // Keep any custom/unknown stops, only moving explicitly east-side entries.
+  const eastStops=ds[2].filter(s=>!oldVilla(s)).concat(moved)
+  if(!eastStops.some(east)) throw Error('No east Penida sights found. No changes made.')
+  const uniqueEast=eastStops.filter((s,i,a)=>a.findIndex(t=>t.name===s.name&&t.lat===s.lat&&t.lng===s.lng)===i)
+  const eastPriority=s=>/diamond/i.test(s.name)?0:/atuh/i.test(s.name)?1:2
+  const senaru={...lodge,mode:'Car',notes:'Two nights near Rinjani. Arrival tonight after Bangsal transfer; tomorrow waterfalls if conditions permit. '+String(lodge.notes||'').slice(0,1000)}
+  ds[0]=ds[0].filter(s=>!oldVilla(s)).concat({...villa})
+  ds[1]=west.sort((a,b)=>westPriority(a)-westPriority(b)).concat({...villa})
+  ds[2]=uniqueEast.sort((a,b)=>eastPriority(a)-eastPriority(b)).concat(departure,arrival,{...senaru})
+  // Transfer is now on Day 3. Retain every other existing Day 4 stop and finish at the same lodge.
+  ds[3]=ds[3].filter(s=>!ferryOut(s)&&!ferryIn(s)&&s!==lodge).concat({...senaru})
+  // Replace stale timing in existing first-stop notes without losing saved point names or coordinates.
+  const plans=[
+    'Arrival day: DPS → Sanur → Banjar Nyuh. Allow immigration and traffic; aim to check in by 16:00 for the listed 17:00 boat. Allow 30–45 min for the inland villa pickup; arrange late check-in.',
+    'West coast loop: start 07:00, Kelingking viewpoint first, then Broken Beach and Angel’s Billabong (walk between them). Optional Crystal Bay if already in your saved plan and conditions allow; return to the villa.',
+    'Check out by 06:30 with luggage in your driver’s vehicle. Diamond and Atuh viewpoints only; leave the east coast by 10:30 at the latest and reach Buyuk by 12:30. Ferry 13:30–15:45 listed; private van to Senaru, dinner and check-in.',
+    'Senaru waterfall day and recovery. Visit saved waterfalls only if trails are open and safe. Return to the same lodge. Keep the following days unchanged.'
+  ]
+  const buffers=[
+    'If the last ferry is missed or cancelled, sleep in Sanur and take the first safe boat next morning.',
+    'Skip extra viewpoints in heavy rain; do not descend exposed cliffs or enter rough water.',
+    'Prioritise ferry check-in. If late or roads are unsafe, skip east sights. If the crossing is cancelled, stay Penida and use Day 4 as transfer buffer.',
+    'If the boat was cancelled yesterday, use today for the transfer and skip waterfalls if necessary; avoid driving mountain roads after dark.'
+  ]
+  ds.slice(0,4).forEach((group,i)=>{
+    if(group.length) group[0]={...group[0],notes:plans[i]+'\nFallback: '+buffers[i]+(i===2?'\n'+penidaBoat:'')+(i===0&&/\b\d{1,2}:\d{2}\s*(?:DPS|arrival)/i.test(group[0].notes)?'\nOriginal scheduled arrival: '+group[0].notes.match(/\b\d{1,2}:\d{2}\s*(?:DPS|arrival)/i)[0]:'')}
+  })
+  if(Array.isArray(next.dayDetails)&&next.dayDetails.slice(0,4).length===4&&next.dayDetails.slice(0,4).every(Boolean)){
+    const details=next.dayDetails
+    next.verifiedSources=next.verifiedSources||{}
+    const refs=next.verifiedSources
+    const addSource=(title,url)=>{
+      const id=String(Math.max(-1,...Object.keys(refs).map(Number).filter(Number.isFinite))+1)
+      refs[id]={title,url}; return id
+    }
+    const roomRef=addSource('Villa Ananda Paradise · Booking.com',villaListing)
+    const boatRef=addSource('Wijaya Buyuk official ferry schedule',penidaBoat)
+    const mapRef=addSource('Villa Ananda Paradise location',villaMap)
+    const startNames=[ds[0][0].name,villa.name,villa.name,lodge.name]
+    const ends=[villa.name,villa.name,lodge.name,lodge.name]
+    for(let i=0;i<4;i++){
+      const prior=details[i]
+      const keepRefs=(prior.verifiedSources||[]).filter(id=>!(/dewi premier|green coco|gili getaway|ped neighbourhood/i.test(refs[id]?.title||'')||/thedewipremier|giligetaway/i.test(refs[id]?.url||'')))
+      details[i]={...prior,start:startNames[i],end:ends[i],overnight:ends[i],
+        hotelRationale:i<2?'Central Klumpu villa with four bedrooms, pool and easy west-coast access. Two nights.':'Two consecutive nights near Senaru waterfalls, reducing backtracking.',
+        plan:plans[i],bufferNotes:buffers[i],
+        food:{...prior.food,breakfast:i===0?'Airport or on the road':i===2?'Arrange an early breakfast box':'Confirm villa/lodge breakfast',lunch:i===2?'Packed lunch or harbour café':'Local meal near today’s sights',dinner:i<2?'Prearrange dinner at or near the villa':'Rinjani Lodge or nearby restaurant',override:i===2?'Pack breakfast, lunch and water; dinner after reaching Senaru.':'Choose meals convenient to the route.'},
+        verifiedSources:[...new Set([...keepRefs,...(i<=2?[roomRef,mapRef]:[]),...(i===2?[boatRef]:[])])]
+      }
+    }
+    const groupKeys=['transport','rooms','activities','food']
+    const validCosts=d=>d?.estimatedCost?.groupIDR&&groupKeys.every(k=>Number.isFinite(d.estimatedCost.groupIDR[k]))
+    const count=Number(next.travellers)||1
+    const assumed=next.budget?.groupIDR?.total/next.budget?.groupAUD
+    const rate=Number.isFinite(assumed)&&assumed>1000?Math.round(assumed):11000
+    const round=n=>Math.round(n*100)/100
+    const oldCosts=details.slice(0,4).map(d=>d.estimatedCost?.groupIDR)
+    const canBudget=details.every(validCosts)&&count>0
+    if(canBudget){
+      const villaTotal=Number.isFinite(quotedTotal)&&quotedTotal>0?quotedTotal:oldCosts[0].rooms+oldCosts[1].rooms
+      const lodgeRate=oldCosts[3].rooms
+      const makeCost=g=>{
+        const subtotal=groupKeys.reduce((a,k)=>a+g[k],0)
+        const reserve=Math.round(subtotal*.15)
+        const groupIDR={...g,reserve,total:subtotal+reserve}
+        return {groupIDR,perPersonIDR:Object.fromEntries(Object.entries(groupIDR).map(([k,v])=>[k,round(v/count)])),groupAUD:round(groupIDR.total/rate),perPersonAUD:round(groupIDR.total/rate/count)}
+      }
+      const amounts=oldCosts.map((g,i)=>Object.fromEntries(groupKeys.map(k=>[k,g[k]])))
+      amounts[0].rooms=Math.floor(villaTotal/2);amounts[1].rooms=villaTotal-amounts[0].rooms
+      amounts[2].rooms=lodgeRate
+      amounts[2].transport=oldCosts[2].transport+375000*count+900000
+      amounts[3].transport=350000
+      for(let i=0;i<4;i++) details[i].estimatedCost=makeCost(amounts[i])
+      const total={}
+      for(const k of [...groupKeys,'reserve','total'])total[k]=details.reduce((sum,d)=>sum+(d.estimatedCost.groupIDR[k]||0),0)
+      next.budget={...next.budget,groupIDR:total,perPersonIDR:Object.fromEntries(Object.entries(total).map(([k,v])=>[k,round(v/count)])),groupAUD:round(total.total/rate),perPersonAUD:round(total.total/rate/count)}
+      next.assumptions=[...(next.assumptions||[]),'Penida villa: '+(quotedTotal>0?'entered quote':'previous two-night hotel allowance')+' Rp'+villaTotal.toLocaleString('en-AU')+' total; ferry Rp375,000 per person, Bangsal van Rp900,000, Senaru local transport Rp350,000 planning allowances. Extra Senaru night uses existing lodge allowance. Confirm availability, taxes and fares; no bookings.']
+    }
+    next.reviewGuide=true
+  }
+  next.changeLog=[...(next.changeLog||[]),'Two Penida nights at Villa Ananda Paradise; east viewpoints and Buyuk–Bangsal ferry on Day 3; two Senaru nights. Days 5 onward retained.']
+  return validate(next)
+}
+function openPenidaVilla(){
+  modal('Update Penida · two nights','<p>Replace the first three Penida nights with a two-night stay at Villa Ananda Paradise. Move the Lombok ferry to Day 3, arrive at Bangsal, and stay two nights near Senaru. Keep all other saved sights and Days 5 onward intact.</p><label>Villa total for both nights (IDR, optional)<input type="number" min="1" step="1" id="villaQuote" placeholder="Enter your booking quote"></label><p>If blank, retain your previous two-night accommodation allowance. Transport and lodging amounts are estimates. Your current itinerary will be backed up in this browser.</p><button class="primary">Apply Penida update</button><p role="alert"></p>')
+  const hash=location.hash.match(/^#penida-villa(?:=(\d+))?$/)
+  if(hash?.[1]) $('villaQuote').value=hash[1]
+  planDialog.querySelector('.primary').onclick=()=>{
+    try{
+      const raw=$('villaQuote').value
+      const quote=raw===''?0:Number(raw)
+      if(!Number.isFinite(quote)||quote<0)throw Error('Enter a valid rupiah total.')
+      const next=revisePenidaVilla(trip,quote)
+      localStorage.setItem(penidaBackupKey,JSON.stringify(trip))
+      localStorage.setItem(key,JSON.stringify(next))
+      trip=next;day=0;restoreVilla.style.display='';planDialog.close()
+      if(location.hash.startsWith('#penida-villa'))history.replaceState(null,'',location.pathname+location.search)
+      save('Penida villa and route updated','all')
+    }catch(e){planDialog.querySelector('[role=alert]').textContent=e.message||'Could not save changes.'}
+  }
+}
+const restoreVilla=action('Restore before Penida villa update',()=>{
+  if(!confirm('Restore the itinerary saved before the Penida villa update?'))return
+  try{trip=validate(JSON.parse(localStorage.getItem(penidaBackupKey)));day=0;save('Previous itinerary restored','all')}catch{toast('Could not restore the backup.')}
+})
+restoreVilla.style.display=localStorage.getItem(penidaBackupKey)?'':'none'
+action('Penida villa · two nights',openPenidaVilla)
+if(/^#penida-villa(?:=\d+)?$/.test(location.hash))openPenidaVilla()
